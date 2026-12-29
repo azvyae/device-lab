@@ -29,12 +29,19 @@ SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 CONF
 # First in line for the processor, or a booting simulator starves the door.
 sudo nice -n -20 sudo -u "$USER" /usr/sbin/sshd -f "$lab/sshd_config" -E "$lab/sshd.log"
-nohup sudo nice -n -20 sudo -u "$USER" "$lab/cloudflared" tunnel --no-autoupdate --protocol http2 --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
-for _ in $(seq 60); do
-  host=$(grep -oE '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' "$lab/tunnel.log" | head -1 || true)
-  [ -n "$host" ] && break; sleep 0.5
+host=''
+for try in 1 2 3 4 5; do
+  : > "$lab/tunnel.log"
+  nohup sudo nice -n -20 sudo -u "$USER" "$lab/cloudflared" tunnel --no-autoupdate --protocol http2 --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
+  # Now and then Cloudflare takes long to answer, or doesn't at all.
+  for _ in $(seq 90); do
+    host=$(grep -oE '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' "$lab/tunnel.log" | head -1 || true)
+    [ -n "$host" ] && break 2; sleep 0.5
+  done
+  echo "No tunnel name on try $try"; grep -iE 'err|fail|quick' "$lab/tunnel.log" | tail -5 || true
+  sudo pkill -x cloudflared || true; sleep $(( try * 3 ))
 done
-[ -n "$host" ] || { echo 'No tunnel'; tail -20 "$lab/tunnel.log"; exit 1; }
+[ -n "$host" ] || exit 1
 printf '{"host":"%s","user":"%s","hostKey":"%s"}\n' "$host" "$USER" "$(cut -d' ' -f1,2 "$lab/host.pub")" > "$out/door.json"
 
 # --- the screen, finished in the background while the laptop connects -----
