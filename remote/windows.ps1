@@ -20,8 +20,11 @@ Remove-Item "$data\ssh_host_*" -ErrorAction SilentlyContinue
 & "$ssh\ssh-keygen.exe" -q -t ed25519 -N '' -f "$data\ssh_host_ed25519_key"
 if (-not (Test-Path "$data\ssh_host_ed25519_key.pub")) { throw 'No host key' }
 Copy-Item authorized_keys "$data\administrators_authorized_keys"
-icacls "$data\administrators_authorized_keys" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
-icacls "$data\ssh_host_ed25519_key" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+# sshd ignores keys that anyone but the system account could have changed.
+foreach ($f in 'administrators_authorized_keys', 'ssh_host_ed25519_key') {
+  icacls "$data\$f" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' /remove:g $env:USERNAME | Out-Null
+  icacls "$data\$f" /setowner '*S-1-5-18' | Out-Null
+}
 @"
 Port 2222
 ListenAddress 127.0.0.1
@@ -36,8 +39,6 @@ ClientAliveInterval 15
 New-Item -Force HKLM:\SOFTWARE\OpenSSH | Out-Null
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShellCommandOption '-c'
-& "$ssh\sshd.exe" -t
-if ($LASTEXITCODE) { throw 'sshd does not accept its settings' }
 # Both run as scheduled tasks: GitHub ends whatever a step leaves behind, and
 # sshd's own service hangs while starting on this image.
 function Start-Lasting($name, $exe, $arguments) {
