@@ -42,5 +42,10 @@ else
   xcrun simctl bootstatus "$udid" -b
   nohup "$lab/node_modules/.bin/serve-sim" -p 3200 --fit --panes none "$udid" > "$lab/serve.log" 2>&1 &
   for _ in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:3200/ && break; sleep 0.5; done
+  # The page answers long before the first picture does.
+  for _ in $(seq 60); do
+    perl -e 'alarm 20; exec @ARGV' "$lab/node_modules/.bin/serve-sim" screenshot "$lab/first.jpg" -d "$udid" > /dev/null 2>&1 && break
+    sleep 2
+  done
   ready '{"kind":"web","port":3200}'
 fi
