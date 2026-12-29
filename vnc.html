@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>__TITLE__ - lab</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 15px system-ui, sans-serif; overflow: hidden }
+	#screen { height: 100% }
+	#note { position: fixed; inset: 0; display: grid; place-items: center }
+	#note[hidden] { display: none }
+</style>
+<div id="screen"></div>
+<p id="note" role="status">Connecting...</p>
+<script type="module">
+	import RFB from '/novnc/core/rfb.js';
+	const login = __LOGIN__;
+	const note = document.getElementById('note');
+	const rfb = new RFB(document.getElementById('screen'), `ws://${location.host}/ws`, { credentials: login });
+	rfb.scaleViewport = true;
+	rfb.qualityLevel = 5;
+	rfb.compressionLevel = 6;
+	rfb.addEventListener('connect', () => { note.hidden = true; rfb.focus(); });
+	rfb.addEventListener('credentialsrequired', () => rfb.sendCredentials(login));
+	rfb.addEventListener('securityfailure', (e) => { note.textContent = `Refused: ${e.detail.reason ?? e.detail.status}`; });
+	rfb.addEventListener('disconnect', () => { note.hidden = false; note.textContent = 'Disconnected. Reload to try again.'; });
+	rfb.addEventListener('clipboard', (e) => navigator.clipboard.writeText(e.detail.text).catch(() => {}));
+	window.rfb = rfb;
+</script>
+</html>

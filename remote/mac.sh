@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Runs on GitHub's Mac. Opens a key-only SSH door for the laptop, then starts
+# the simulator stream (ios, ipad) or screen sharing (mac).
+set -euo pipefail
+lab="$HOME/lab"; out="$PWD/lab-out"
+mkdir -p "$lab" "$out"; chmod 700 "$lab"
+date +%s > "$lab/started"
+
+# --- the door -------------------------------------------------------------
+curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz | tar xz -C "$lab"
+ssh-keygen -q -t ed25519 -N '' -f "$lab/host"
+install -m 600 authorized_keys "$lab/authorized_keys"
+cat > "$lab/sshd_config" <<CONF
+Port 2222
+ListenAddress 127.0.0.1
+HostKey $lab/host
+PidFile $lab/sshd.pid
+AuthorizedKeysFile $lab/authorized_keys
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+StrictModes no
+AllowTcpForwarding yes
+ClientAliveInterval 15
+SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+CONF
+/usr/sbin/sshd -f "$lab/sshd_config" -E "$lab/sshd.log"
+nohup "$lab/cloudflared" tunnel --no-autoupdate --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
+for _ in $(seq 60); do
+  host=$(grep -oE '[a-z0-9-]+\.trycloudflare\.com' "$lab/tunnel.log" | grep -v '^api\.' | head -1 || true)
+  [ -n "$host" ] && break; sleep 0.5
+done
+[ -n "$host" ] || { echo 'No tunnel'; tail -20 "$lab/tunnel.log"; exit 1; }
+printf '{"host":"%s","user":"%s","hostKey":"%s"}\n' "$host" "$USER" "$(cut -d' ' -f1,2 "$lab/host.pub")" > "$out/door.json"
+
+# --- the screen, finished in the background while the laptop connects -----
+nohup bash remote/mac-screen.sh > "$lab/screen.log" 2>&1 &
+echo 'Door open'

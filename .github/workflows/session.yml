@@ -1,0 +1,47 @@
+name: session
+run-name: ${{ inputs.id }}
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: Session name (made by the lab command)
+        required: true
+      device:
+        type: choice
+        options: [ios, ipad, mac, windows]
+        required: true
+      minutes:
+        description: Longest time the session may run
+        default: "60"
+permissions: {}
+jobs:
+  session:
+    if: github.actor == github.repository_owner
+    runs-on: ${{ inputs.device == 'windows' && 'windows-11-arm' || 'xcode-27' }}
+    timeout-minutes: 180
+    env:
+      LAB_DEVICE: ${{ inputs.device }}
+      LAB_MINUTES: ${{ inputs.minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Start (Mac)
+        if: inputs.device != 'windows'
+        run: bash remote/mac.sh
+      - name: Start (Windows)
+        if: inputs.device == 'windows'
+        shell: pwsh
+        run: ./remote/windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: door
+          path: lab-out/door.json
+          retention-days: 1
+      - name: Hold (Mac)
+        if: inputs.device != 'windows'
+        run: bash remote/hold.sh
+      - name: Hold (Windows)
+        if: inputs.device == 'windows'
+        shell: pwsh
+        run: ./remote/hold.ps1

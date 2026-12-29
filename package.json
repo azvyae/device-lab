@@ -1,0 +1,8 @@
+{
+  "name": "device-lab",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": { "lab": "./lab.ts" },
+  "dependencies": { "@novnc/novnc": "1.7.0" }
+}
