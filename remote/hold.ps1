@@ -10,7 +10,7 @@ while ($true) {
   if (Test-Path "$lab\open") {
     $url = (Get-Content "$lab\open" -Raw).Trim(); Remove-Item "$lab\open"
     $b = if (Test-Path "$lab\browser") { (Get-Content "$lab\browser" -Raw).Trim() } else { 'msedge' }
-    try { Start-Process $b $url | Out-Null } catch { 'Could not open the browser' }
+    try { Start-Process $b '--start-maximized', $url | Out-Null } catch { 'Could not open the browser' }
   }
   if (Get-NetTCPConnection -LocalPort 2222 -State Established -ErrorAction SilentlyContinue) { $seen = $now }
   if ($now - $seen -gt 600) { break }

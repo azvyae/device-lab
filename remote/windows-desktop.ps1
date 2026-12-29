@@ -3,7 +3,8 @@
 $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
 New-Item -Force $oobe | Out-Null
 Set-ItemProperty $oobe DisablePrivacyExperience 1
-Get-Process WWAHost, UserOOBEBroker, WebExperienceHostApp, CloudExperienceHost* -ErrorAction SilentlyContinue | Stop-Process -Force
+# The image also leaves a WSL installer waiting for a key press.
+Get-Process wsl, WindowsTerminal, WWAHost, UserOOBEBroker, WebExperienceHostApp, CloudExperienceHost* -ErrorAction SilentlyContinue | Stop-Process -Force
 $edge = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
 New-Item -Force $edge | Out-Null
 Set-ItemProperty $edge HideFirstRunExperience 1
