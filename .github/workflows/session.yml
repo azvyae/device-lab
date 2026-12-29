@@ -13,11 +13,14 @@ on:
       minutes:
         description: Longest time the session may run
         default: "60"
+      mac:
+        description: Which of GitHub's Mac images to use
+        default: macos-26
 permissions: {}
 jobs:
   session:
     if: github.actor == github.repository_owner
-    runs-on: ${{ inputs.device == 'windows' && 'windows-11-arm' || 'macos-26' }}
+    runs-on: ${{ inputs.device == 'windows' && 'windows-11-arm' || inputs.mac }}
     timeout-minutes: 180
     env:
       LAB_DEVICE: ${{ inputs.device }}
