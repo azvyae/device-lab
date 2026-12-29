@@ -4,8 +4,8 @@ Real iOS, iPadOS, macOS, Windows and Android to test websites on, from a Linux l
 
 | Command | What runs | Where |
 | --- | --- | --- |
-| `lab ios` | iPhone 18 Pro simulator, Mobile Safari | GitHub's Mac |
-| `lab ipad` | iPad Pro 11-inch simulator, Mobile Safari | GitHub's Mac |
+| `lab ios` | iPhone 17 Pro simulator, iOS 26.5, Mobile Safari | GitHub's Mac |
+| `lab ipad` | iPad Pro 11-inch simulator, iPadOS 26.5, Mobile Safari | GitHub's Mac |
 | `lab mac` | macOS desktop, Safari | GitHub's Mac |
 | `lab windows` | Windows 11 desktop, Edge | GitHub's Windows 11 (Arm) |
 | `lab android` | Android 17 emulator, Chrome | this laptop |
@@ -35,3 +35,7 @@ Needs `bun`, `gh` (signed in), `cloudflared`, `ssh` and Chrome. For your own cop
 bun install
 ln -s "$PWD/lab.ts" ~/.local/bin/lab
 ```
+
+## Why not iOS 27 yet
+
+GitHub's `xcode-27` machines have iOS 27, but its simulators overload them for 15 minutes or more ([runner-images#15609](https://github.com/actions/runner-images/issues/15609)). When that is fixed, change `macos-26` in the workflow and the device name in `remote/mac-screen.sh`.

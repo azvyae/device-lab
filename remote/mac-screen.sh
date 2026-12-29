@@ -10,7 +10,7 @@ if [ "$LAB_DEVICE" = mac ]; then
   for _ in $(seq 60); do nc -z 127.0.0.1 5900 && break; sleep 0.5; done
   echo '{"kind":"vnc","port":5900}' > "$lab/screen.json"
 else
-  want='iPhone 18 Pro'; [ "$LAB_DEVICE" = ipad ] && want='iPad Pro 11-inch (M5)'
+  want='iPhone 17 Pro'; [ "$LAB_DEVICE" = ipad ] && want='iPad Pro 11-inch (M5)'
   udid=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 want = sys.argv[1]

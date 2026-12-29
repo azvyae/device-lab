@@ -17,7 +17,7 @@ Stop-Service sshd -ErrorAction SilentlyContinue
 $data = "$env:ProgramData\ssh"
 New-Item -ItemType Directory -Force $data | Out-Null
 Remove-Item "$data\ssh_host_*" -ErrorAction SilentlyContinue
-& "$ssh\ssh-keygen.exe" -q -t ed25519 -N '""' -f "$data\ssh_host_ed25519_key"
+& "$ssh\ssh-keygen.exe" -q -t ed25519 -N '' -f "$data\ssh_host_ed25519_key"
 if (-not (Test-Path "$data\ssh_host_ed25519_key.pub")) { throw 'No host key' }
 Copy-Item authorized_keys "$data\administrators_authorized_keys"
 icacls "$data\administrators_authorized_keys" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
@@ -37,6 +37,7 @@ New-Item -Force HKLM:\SOFTWARE\OpenSSH | Out-Null
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShellCommandOption '-c'
 & "$ssh\sshd.exe" -t
+if ($LASTEXITCODE) { throw 'sshd does not accept its settings' }
 try { Start-Service sshd } catch {
   Get-WinEvent -LogName 'OpenSSH/Operational', 'OpenSSH/Admin' -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object Message
   Get-CimInstance Win32_Service -Filter "Name='sshd'" | Format-List PathName, StartName, ExitCode, State
@@ -64,3 +65,4 @@ foreach ($i in 1..40) { if (Get-NetTCPConnection -LocalPort 5900 -State Listen -
 '{"kind":"vnc","port":5900}' | Set-Content "$lab\screen.json"
 "Desktop session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
 'Door open'
+exit 0

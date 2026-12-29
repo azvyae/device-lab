@@ -16,3 +16,4 @@ while ($true) {
   Start-Sleep 1
 }
 'Session over'
+exit 0

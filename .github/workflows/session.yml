@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   session:
     if: github.actor == github.repository_owner
-    runs-on: ${{ inputs.device == 'windows' && 'windows-11-arm' || 'xcode-27' }}
+    runs-on: ${{ inputs.device == 'windows' && 'windows-11-arm' || 'macos-26' }}
     timeout-minutes: 180
     env:
       LAB_DEVICE: ${{ inputs.device }}
