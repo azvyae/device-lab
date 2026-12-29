@@ -70,10 +70,13 @@ if (-not $name) { Get-Content "$lab\tunnel.log" -Tail 20; throw 'No tunnel' }
 $key = ((Get-Content "$data\ssh_host_ed25519_key.pub") -split ' ')[0..1] -join ' '
 @{ host = $name; user = $env:USERNAME; hostKey = $key } | ConvertTo-Json -Compress | Set-Content "$out\door.json"
 
+$desk = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "$PWD\remote\windows-desktop.ps1" -RedirectStandardOutput "$lab\desktop.log"
 $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "$lab\vnc.msi", '/quiet', '/norestart', 'ADDLOCAL=Server',
   'SET_USEVNCAUTHENTICATION=1', 'VALUE_OF_USEVNCAUTHENTICATION=0', 'SET_ALLOWLOOPBACK=1', 'VALUE_OF_ALLOWLOOPBACK=1',
   'SET_LOOPBACKONLY=1', 'VALUE_OF_LOOPBACKONLY=1', 'SET_ACCEPTHTTPCONNECTIONS=1', 'VALUE_OF_ACCEPTHTTPCONNECTIONS=0'
 "TightVNC installer: $($p.ExitCode)"
+$desk | Wait-Process -Timeout 45 -ErrorAction SilentlyContinue
+Get-Content "$lab\desktop.log"
 foreach ($i in 1..40) { if (Get-NetTCPConnection -LocalPort 5900 -State Listen -ErrorAction SilentlyContinue) { break }; Start-Sleep -Milliseconds 500 }
 '{"kind":"vnc","port":5900}' | Set-Content "$lab\screen.json"
 "Desktop session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"

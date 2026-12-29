@@ -107,8 +107,13 @@ async function start(d: Remote, url?: string) {
 	let s = load(d);
 	if (s?.door && s.ready && (await alive(d, s.door))) say(`${d} is already running`);
 	else {
-		if (s) await stop(d);
-		s = await boot(d);
+		// Still waiting in GitHub's line from an earlier try: keep the place.
+		const waiting = s && !s.door && (await $`gh run view ${s.run} -R ${REPO} --json status --jq .status`.quiet().nothrow().text()).trim();
+		if (s && !['queued', 'in_progress'].includes(waiting || '')) {
+			await stop(d);
+			s = undefined;
+		}
+		s = await boot(d, s);
 	}
 	if (url) await openOn(d, url);
 	const page = `http://localhost:${PORTS[d]}/`;
@@ -116,8 +121,7 @@ async function start(d: Remote, url?: string) {
 	if (!noBrowser) Bun.spawn(['google-chrome', '--profile-directory=Default', page], { stdio: ['ignore', 'ignore', 'ignore'] }).unref();
 }
 
-async function boot(d: Remote): Promise<Session> {
-	const began = Date.now();
+async function order(d: Remote): Promise<Session> {
 	const id = `${d}-${crypto.randomUUID().slice(0, 8)}`;
 	say(`Asking GitHub for a machine (${d})...`);
 	await $`gh workflow run session.yml -R ${REPO} -f id=${id} -f device=${d} -f minutes=${Math.min(minutes, 170)}`.quiet();
@@ -127,9 +131,20 @@ async function boot(d: Remote): Promise<Session> {
 	});
 	const s: Session = { id, run: String(run) };
 	save(d, s);
-	const artifact = await until('the machine', 600, 2000, async () => {
+	return s;
+}
+
+async function boot(d: Remote, queued?: Session): Promise<Session> {
+	const began = Date.now();
+	const s = queued ?? (await order(d));
+	let told = false;
+	const artifact = await until('the machine', 3600, 2500, async () => {
 		const { status, conclusion } = await $`gh run view ${s.run} -R ${REPO} --json status,conclusion`.quiet().json();
 		if (status === 'completed') fail(`The session ended early (${conclusion}): https://github.com/${REPO}/actions/runs/${s.run}`);
+		if (status === 'queued' && !told && Date.now() - began > 45_000) {
+			told = true;
+			say('GitHub has no free machine yet. Keeping your place in line...');
+		}
 		const { artifacts } = await $`gh api repos/${REPO}/actions/runs/${s.run}/artifacts`.quiet().json();
 		return artifacts[0]?.id as number | undefined;
 	});
