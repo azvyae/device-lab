@@ -6,27 +6,37 @@ New-Item -ItemType Directory -Force $lab, $out | Out-Null
 [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() | Set-Content "$lab\started"
 $git = 'C:\Program Files\Git'
 curl.exe -fsSL --retry 3 -o "$lab\cloudflared.exe" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+curl.exe -fsSL --retry 3 -o "$lab\ssh.zip" https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-ARM64.zip
 curl.exe -fsSL --retry 3 -o "$lab\vnc.msi" https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi
 
-# Git's own sshd runs as this user, inside this desktop session.
-$u = & "$git\usr\bin\cygpath.exe" -u $lab
-& "$git\usr\bin\ssh-keygen.exe" -q -t ed25519 -N '' -f "$u/host"
-Copy-Item authorized_keys "$lab\authorized_keys"
+# Microsoft's OpenSSH as a service, with Git's bash as the shell.
+Expand-Archive "$lab\ssh.zip" $lab
+$ssh = "$lab\OpenSSH-ARM64"
+$data = "$env:ProgramData\ssh"
+New-Item -ItemType Directory -Force $data | Out-Null
+& "$ssh\ssh-keygen.exe" -q -t ed25519 -N '""' -f "$data\ssh_host_ed25519_key"
+if (-not (Test-Path "$data\ssh_host_ed25519_key.pub")) { throw 'No host key' }
+Copy-Item authorized_keys "$data\administrators_authorized_keys"
+icacls "$data\administrators_authorized_keys" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+icacls "$data\ssh_host_ed25519_key" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
 @"
 Port 2222
 ListenAddress 127.0.0.1
-HostKey $u/host
-PidFile $u/sshd.pid
-AuthorizedKeysFile $u/authorized_keys
+HostKey __PROGRAMDATA__/ssh/ssh_host_ed25519_key
+AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys
 AuthenticationMethods publickey
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-StrictModes no
 AllowTcpForwarding yes
 ClientAliveInterval 15
-"@.Replace("`r", '') | Set-Content -NoNewline "$lab\sshd_config"
-Add-Content "$lab\sshd_config" "`n" -NoNewline
-Start-Process -WindowStyle Hidden "$git\usr\bin\sshd.exe" -ArgumentList '-D', '-f', "$u/sshd_config", '-E', "$u/sshd.log"
+"@ | Set-Content "$data\sshd_config"
+New-Item -Force HKLM:\SOFTWARE\OpenSSH | Out-Null
+Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"
+Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShellCommandOption '-c'
+& "$ssh\sshd.exe" -t
+Get-Service sshd -ErrorAction SilentlyContinue | Stop-Service
+& "$ssh\install-sshd.ps1" | Out-Null
+Start-Service sshd
 Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--url', 'ssh://127.0.0.1:2222' -RedirectStandardError "$lab\tunnel.log"
 $name = $null
 foreach ($i in 1..60) {
@@ -36,7 +46,7 @@ foreach ($i in 1..60) {
   Start-Sleep -Milliseconds 500
 }
 if (-not $name) { Get-Content "$lab\tunnel.log" -Tail 20; throw 'No tunnel' }
-$key = ((Get-Content "$lab\host.pub") -split ' ')[0..1] -join ' '
+$key = ((Get-Content "$data\ssh_host_ed25519_key.pub") -split ' ')[0..1] -join ' '
 @{ host = $name; user = $env:USERNAME; hostKey = $key } | ConvertTo-Json -Compress | Set-Content "$out\door.json"
 
 $p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "$lab\vnc.msi", '/quiet', '/norestart', 'ADDLOCAL=Server',

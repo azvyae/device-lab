@@ -3,7 +3,7 @@ set -euxo pipefail
 lab="$HOME/lab"
 if [ "$LAB_DEVICE" = mac ]; then
   # Screen sharing password: random, readable only through the SSH door.
-  pw=$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 8 || true)
+  pw=$(openssl rand -hex 4)
   (umask 077; printf '%s' "$pw" > "$lab/vncpw")
   kick=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
   set +x
