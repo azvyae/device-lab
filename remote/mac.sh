@@ -26,8 +26,9 @@ AllowTcpForwarding yes
 ClientAliveInterval 15
 SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 CONF
-/usr/sbin/sshd -f "$lab/sshd_config" -E "$lab/sshd.log"
-nohup "$lab/cloudflared" tunnel --no-autoupdate --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
+# First in line for the processor, or a booting simulator starves the door.
+sudo nice -n -20 sudo -u "$USER" /usr/sbin/sshd -f "$lab/sshd_config" -E "$lab/sshd.log"
+nohup sudo nice -n -20 sudo -u "$USER" "$lab/cloudflared" tunnel --no-autoupdate --protocol http2 --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
 for _ in $(seq 60); do
   host=$(grep -oE '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' "$lab/tunnel.log" | head -1 || true)
   [ -n "$host" ] && break; sleep 0.5

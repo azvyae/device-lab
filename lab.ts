@@ -26,7 +26,7 @@ lab list                                  what is running
 lab stop [device]                         stop one, or everything
 
 --minutes 60    longest time a session may run (up to 170)
---image NAME    another of GitHub's Mac images, such as macos-26-intel (mac only)
+--image NAME    another of GitHub's Mac images, such as macos-26-intel
 --no-browser    don't open Chrome`;
 
 const args = process.argv.slice(2);
@@ -87,7 +87,7 @@ async function findEdge() {
 const base = (d: Remote, door: Door) => [
 	'-F', 'none', '-o', `ControlPath=${socket(d)}`, '-o', `HostKeyAlias=lab-${d}`,
 	'-o', `UserKnownHostsFile=${join(STATE, `${d}.known`)}`, '-o', 'StrictHostKeyChecking=yes',
-	'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15',
+	'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=12',
 	'-i', join(homedir(), '.ssh/id_ed25519'), '-p', '2222',
 	'-o', `ProxyCommand=cloudflared access ssh --hostname ${door.host}${edge && ` --connect-to ${door.host}:443:${edge}`}`, `${door.user}@${door.host}`,
 ];
@@ -109,8 +109,8 @@ async function start(d: Remote, url?: string) {
 	let s = load(d);
 	if (s?.door && s.ready && (await alive(d, s.door))) say(`${d} is already running`);
 	else {
-		// Still waiting in GitHub's line from an earlier try: keep the place.
-		const waiting = s && !s.door && (await $`gh run view ${s.run} -R ${REPO} --json status --jq .status`.quiet().nothrow().text()).trim();
+		// Still in GitHub's line, or running but disconnected: carry on with it.
+		const waiting = s && (await $`gh run view ${s.run} -R ${REPO} --json status --jq .status`.quiet().nothrow().text()).trim();
 		if (s && !['queued', 'in_progress'].includes(waiting || '')) {
 			await stop(d);
 			s = undefined;
@@ -142,6 +142,7 @@ const neverStarted = async (run: string) =>
 async function boot(d: Remote, queued?: Session): Promise<Session> {
 	const began = Date.now();
 	let s = queued ?? (await order(d));
+	if (s.door) return attach(d, s, s.door, began);
 	let told = false;
 	const artifact = await until('the machine', 3600, 2500, async () => {
 		const { status, conclusion } = await $`gh run view ${s.run} -R ${REPO} --json status,conclusion`.quiet().json();
@@ -168,7 +169,13 @@ async function boot(d: Remote, queued?: Session): Promise<Session> {
 	save(d, s);
 	writeFileSync(join(STATE, `${d}.known`), `lab-${d} ${door.hostKey}\n`);
 	say(`Machine ready after ${Math.round((Date.now() - began) / 1000)} s, connecting...`);
-	await until('the connection', 90, 2000, async () => {
+	return attach(d, s, door, began);
+}
+
+async function attach(d: Remote, s: Session, door: Door, began: number): Promise<Session> {
+	if (s.bridge) try { process.kill(s.bridge); } catch {}
+	rmSync(socket(d), { force: true });
+	await until('the connection', 300, 3000, async () => {
 		await findEdge();
 		const r = await $`ssh ${['-M', '-N', '-f', '-o', 'ControlPersist=yes', ...base(d, door)]}`.quiet().nothrow();
 		return r.exitCode === 0 ? true : undefined;
@@ -212,7 +219,7 @@ async function stop(d: Remote) {
 /** Serves the VNC page and carries its WebSocket to the forwarded VNC port. */
 async function bridge(d: Remote) {
 	const { door } = load(d)!;
-	const login = d === 'mac' ? { username: door!.user, password: (await on(d, 'cat ~/lab/vncpw')).trim() } : {};
+	const login = d !== 'windows' ? { username: door!.user, password: (await on(d, 'cat ~/lab/vncpw')).trim() } : {};
 	const page = readFileSync(join(HERE, 'vnc.html'), 'utf8').replace('__TITLE__', d).replace('__LOGIN__', JSON.stringify(login).replaceAll('<', '\\u003c'));
 	const root = join(HERE, 'node_modules/@novnc/novnc');
 	Bun.serve<{ tcp?: Socket }>({
