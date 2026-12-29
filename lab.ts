@@ -321,13 +321,13 @@ else if (cmd === 'open' && a && b) await (a === 'android' ? openAndroid(tidy(b)!
 else if (cmd === 'port' && a && Number(b)) await (a === 'android' ? adb('reverse', `tcp:${b}`, `tcp:${b}`) : isRemote(a) ? giveWayBack(a, Number(b)) : fail(HELP));
 else if (cmd === 'shot' && a && b) {
 	if (a === 'android') await $`${ADB} -s emulator-5580 exec-out screencap -p > ${Bun.file(b)}`.quiet();
-	else if (a === 'ios' || a === 'ipad') {
+	else if (isRemote(a)) {
 		const { door } = load(a) ?? fail(`${a} isn't running`);
-		await $`ssh ${base(a, door!)} ${'f=$(mktemp).png; xcrun simctl io "$(cat ~/lab/udid)" screenshot "$f" >/dev/null 2>&1; cat "$f"; rm "$f"'} > ${Bun.file(b)}`.quiet();
-	} else if (a === 'mac') {
-		const { door } = load(a) ?? fail(`${a} isn't running`);
-		await $`ssh ${base(a, door!)} ${'f=$(mktemp).png; screencapture -x "$f"; cat "$f"; rm "$f"'} > ${Bun.file(b)}`.quiet();
-	} else fail('Pictures work for ios, ipad, mac and android; use the page itself for windows');
+		await until('the connection', 120, 2000, async () => (await link(a)) || undefined);
+		const phone = a === 'ios' || a === 'ipad';
+		const take = phone ? 'xcrun simctl io "$(cat udid)" screenshot shot.png >/dev/null 2>&1' : 'touch shoot; for i in $(seq 60); do [ -s shot.png ] && break; sleep 0.3; done';
+		await $`ssh ${base(a, door!)} ${`cd "\${USERPROFILE:-$HOME}/lab"; rm -f shot.png; ${take}; cat shot.png`} > ${Bun.file(b)}`.quiet();
+	} else fail(HELP);
 } else if (cmd === 'ssh' && isRemote(a)) {
 	const { door } = load(a) ?? fail(`${a} isn't running`);
 	process.exit(await Bun.spawn(['ssh', ...base(a, door!), ...args.slice(2)], { stdio: ['inherit', 'inherit', 'inherit'] }).exited);
