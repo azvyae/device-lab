@@ -38,26 +38,25 @@ Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShellCommandOption '-c'
 & "$ssh\sshd.exe" -t
 if ($LASTEXITCODE) { throw 'sshd does not accept its settings' }
-try { Start-Service sshd } catch {
-  Get-WinEvent -LogName 'OpenSSH/Operational', 'OpenSSH/Admin' -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object Message
-  Get-CimInstance Win32_Service -Filter "Name='sshd'" | Format-List PathName, StartName, ExitCode, State
-  icacls $data; icacls "$data\ssh_host_ed25519_key"
-  & "$ssh\sshd.exe" -T | Select-Object -First 8
-  throw
+# Both run as scheduled tasks: GitHub ends whatever a step leaves behind, and
+# sshd's own service hangs while starting on this image.
+function Start-Lasting($name, $exe, $arguments) {
+  $do = New-ScheduledTaskAction -Execute $exe -Argument $arguments
+  $as = New-ScheduledTaskPrincipal -UserId SYSTEM -RunLevel Highest
+  $how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+  Register-ScheduledTask -TaskName $name -Action $do -Principal $as -Settings $how | Out-Null
+  Start-ScheduledTask $name
 }
+Set-Service sshd -StartupType Disabled
+Start-Lasting lab-sshd "$ssh\sshd.exe" "-D -f `"$data\sshd_config`" -E `"$lab\sshd.log`""
 foreach ($i in 1..20) { if (Test-NetConnection 127.0.0.1 -Port 2222 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }; Start-Sleep -Milliseconds 300 }
-$listen = Get-NetTCPConnection -State Listen -OwningProcess (Get-Process sshd | ForEach-Object Id) -ErrorAction SilentlyContinue
-"sshd listens on: $(($listen | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ', ')"
-if ($listen.LocalPort -notcontains 2222) {
-  Get-WinEvent -LogName 'OpenSSH/Operational' -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object Message
+if (-not (Get-NetTCPConnection -LocalPort 2222 -State Listen -ErrorAction SilentlyContinue)) {
+  Get-Content "$lab\sshd.log" -ErrorAction SilentlyContinue
+  Get-ScheduledTaskInfo lab-sshd | Format-List LastTaskResult
+  Get-Process sshd* -ErrorAction SilentlyContinue | Format-Table Id, SessionId, Path
   throw 'sshd is not on its port'
 }
-# A scheduled task, because GitHub ends whatever a step leaves behind.
-$do = New-ScheduledTaskAction -Execute "$lab\cloudflared.exe" -Argument "tunnel --no-autoupdate --logfile `"$lab\tunnel.log`" --url ssh://127.0.0.1:2222"
-$as = New-ScheduledTaskPrincipal -UserId SYSTEM -RunLevel Highest
-$how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-Register-ScheduledTask -TaskName lab-tunnel -Action $do -Principal $as -Settings $how | Out-Null
-Start-ScheduledTask lab-tunnel
+Start-Lasting lab-tunnel "$lab\cloudflared.exe" "tunnel --no-autoupdate --logfile `"$lab\tunnel.log`" --url ssh://127.0.0.1:2222"
 $name = $null
 foreach ($i in 1..60) {
   Start-Sleep -Milliseconds 500
