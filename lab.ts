@@ -26,6 +26,7 @@ lab list                                  what is running
 lab stop [device]                         stop one, or everything
 
 --minutes 60    longest time a session may run (up to 170)
+--image NAME    another of GitHub's Mac images, such as macos-26-intel (mac only)
 --no-browser    don't open Chrome`;
 
 const args = process.argv.slice(2);
@@ -39,6 +40,7 @@ const bool = (name: string) => {
 	return i >= 0;
 };
 const minutes = Number(flag('--minutes') ?? 60);
+const image = flag('--image') ?? 'macos-26';
 const noBrowser = bool('--no-browser');
 const say = (text: string) => console.log(text);
 const fail = (text: string): never => {
@@ -124,7 +126,7 @@ async function start(d: Remote, url?: string) {
 async function order(d: Remote): Promise<Session> {
 	const id = `${d}-${crypto.randomUUID().slice(0, 8)}`;
 	say(`Asking GitHub for a machine (${d})...`);
-	await $`gh workflow run session.yml -R ${REPO} -f id=${id} -f device=${d} -f minutes=${Math.min(minutes, 170)}`.quiet();
+	await $`gh workflow run session.yml -R ${REPO} -f id=${id} -f device=${d} -f minutes=${Math.min(minutes, 170)} -f mac=${image}`.quiet();
 	const run = await until('GitHub to list the session', 60, 1500, async () => {
 		const runs = await $`gh run list -R ${REPO} -w session.yml -L 20 --json databaseId,displayTitle`.quiet().json();
 		return runs.find((r: any) => r.displayTitle === id)?.databaseId as number | undefined;
@@ -134,12 +136,20 @@ async function order(d: Remote): Promise<Session> {
 	return s;
 }
 
+const neverStarted = async (run: string) =>
+	(await $`gh api repos/${REPO}/actions/runs/${run}/jobs --jq ${'[.jobs[] | select(.runner_name // "" != "")] | length'}`.quiet().text()).trim() === '0';
+
 async function boot(d: Remote, queued?: Session): Promise<Session> {
 	const began = Date.now();
-	const s = queued ?? (await order(d));
+	let s = queued ?? (await order(d));
 	let told = false;
 	const artifact = await until('the machine', 3600, 2500, async () => {
 		const { status, conclusion } = await $`gh run view ${s.run} -R ${REPO} --json status,conclusion`.quiet().json();
+		if (status === 'completed' && (await neverStarted(s.run))) {
+			say('GitHub dropped the request because it had no free machine. Back in line...');
+			s = await order(d);
+			return;
+		}
 		if (status === 'completed') fail(`The session ended early (${conclusion}): https://github.com/${REPO}/actions/runs/${s.run}`);
 		if (status === 'queued' && !told && Date.now() - began > 45_000) {
 			told = true;

@@ -3,11 +3,12 @@
 # the simulator stream (ios, ipad) or screen sharing (mac).
 set -euo pipefail
 lab="$HOME/lab"; out="$PWD/lab-out"
+cpu=arm64; [ "$(uname -m)" = x86_64 ] && cpu=amd64
 mkdir -p "$lab" "$out"; chmod 700 "$lab"
 date +%s > "$lab/started"
 
 # --- the door -------------------------------------------------------------
-curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz | tar xz -C "$lab"
+curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-$cpu.tgz | tar xz -C "$lab"
 ssh-keygen -q -t ed25519 -N '' -f "$lab/host"
 install -m 600 authorized_keys "$lab/authorized_keys"
 cat > "$lab/sshd_config" <<CONF
