@@ -29,7 +29,6 @@ found = [([int(n) for n in rt.rsplit("iOS-", 1)[1].split("-")], d["udid"])
          for d in ds if d["name"] == want]
 print(max(found)[1])' "$want")
 echo "$udid" > "$lab/udid"
-nohup bash remote/calm.sh > /dev/null 2>&1 &
 
 if [ "$(uname -m)" = x86_64 ]; then
   # serve-sim needs an Arm Mac. Here Apple's Simulator app is shown instead.

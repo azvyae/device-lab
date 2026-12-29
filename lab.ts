@@ -135,6 +135,7 @@ async function start(d: Remote, url?: string) {
 	if (url) await openOn(d, url);
 	const page = `http://localhost:${PORTS[d]}/`;
 	say(`${d} is on ${page}`);
+	if (d === 'ios' || d === 'ipad') say('Taps can lag for the first few minutes while the simulator settles.');
 	if (!noBrowser) Bun.spawn(['google-chrome', '--profile-directory=Default', page], { stdio: ['ignore', 'ignore', 'ignore'] }).unref();
 }
 
@@ -324,10 +325,15 @@ else if (cmd === 'shot' && a && b) {
 	if (a === 'android') await $`${ADB} -s emulator-5580 exec-out screencap -p > ${Bun.file(b)}`.quiet();
 	else if (isRemote(a)) {
 		const { door } = load(a) ?? fail(`${a} isn't running`);
-		await until('the connection', 120, 2000, async () => (await link(a)) || undefined);
 		const phone = a === 'ios' || a === 'ipad';
 		const take = phone ? 'xcrun simctl io "$(cat udid)" screenshot shot.png >/dev/null 2>&1' : 'touch shoot; for i in $(seq 60); do [ -s shot.png ] && break; sleep 0.3; done';
-		await $`ssh ${base(a, door!)} ${`cd "\${USERPROFILE:-$HOME}/lab"; rm -f shot.png; ${take}; cat shot.png`} > ${Bun.file(b)}`.quiet();
+		// A busy machine sometimes answers with nothing, so ask again.
+		const picture = await until('the picture', 120, 2000, async () => {
+			if (!(await link(a))) return;
+			const png = await $`ssh ${base(a, door!)} ${`cd "\${USERPROFILE:-$HOME}/lab"; rm -f shot.png; ${take}; cat shot.png`}`.quiet().arrayBuffer();
+			return png.byteLength ? png : undefined;
+		});
+		await Bun.write(b, picture);
 	} else fail(HELP);
 } else if (cmd === 'ssh' && isRemote(a)) {
 	const { door } = load(a) ?? fail(`${a} isn't running`);
