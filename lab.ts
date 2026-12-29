@@ -226,13 +226,13 @@ async function startAndroid(url?: string) {
 	if (await androidUp()) say('android is already running');
 	else {
 		const free = Number(/MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))![1]) / 1024;
-		if (free < 4200) fail(`Only ${Math.round(free)} MB of memory is free and Android needs about 4000. Close something first.`);
+		if (free < 5000) fail(`Only ${Math.round(free)} MB of memory is free and Android needs about 5000. Close something first.`);
 		say('Starting Android...');
 		const began = Date.now();
 		// The cap means a runaway emulator dies alone instead of taking the desktop with it.
-		Bun.spawn(['systemd-run', '--user', '--quiet', '--collect', '--unit=lab-android', '-p', 'MemoryMax=4500M', '-p', 'MemorySwapMax=0',
+		Bun.spawn(['systemd-run', '--user', '--quiet', '--collect', '--unit=lab-android', '-p', 'MemoryMax=5500M', '-p', 'MemorySwapMax=0',
 			`--setenv=ANDROID_SDK_ROOT=${SDK}`, ...['DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR'].flatMap((k) => (process.env[k] ? [`--setenv=${k}=${process.env[k]}`] : [])),
-			join(SDK, 'emulator/emulator'), '-avd', AVD, '-port', '5580', '-no-boot-anim', '-gpu', 'host', ...(noBrowser ? ['-no-window'] : [])]);
+			join(SDK, 'emulator/emulator'), '-avd', AVD, '-port', '5580', '-no-boot-anim', '-no-snapshot', '-gpu', 'host', ...(noBrowser ? ['-no-window'] : [])]);
 		await until('Android', 180, 1000, async () => ((await adb('shell', 'getprop', 'sys.boot_completed').text()).trim() === '1' ? true : undefined));
 		say(`Running after ${Math.round((Date.now() - began) / 1000)} s`);
 	}

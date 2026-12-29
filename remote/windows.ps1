@@ -48,10 +48,11 @@ try { Start-Service sshd } catch {
 Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--logfile', "$lab\tunnel.log", '--url', 'ssh://127.0.0.1:2222'
 $name = $null
 foreach ($i in 1..60) {
+  Start-Sleep -Milliseconds 500
+  if (-not (Test-Path "$lab\tunnel.log")) { continue }
   $name = Select-String -Path "$lab\tunnel.log" -Pattern '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' -AllMatches -ErrorAction SilentlyContinue |
     ForEach-Object { $_.Matches.Value } | Select-Object -First 1
   if ($name) { break }
-  Start-Sleep -Milliseconds 500
 }
 if (-not $name) { Get-Content "$lab\tunnel.log" -Tail 20; throw 'No tunnel' }
 $key = ((Get-Content "$data\ssh_host_ed25519_key.pub") -split ' ')[0..1] -join ' '
