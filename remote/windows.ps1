@@ -34,7 +34,8 @@ AuthenticationMethods publickey
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 AllowTcpForwarding yes
-ClientAliveInterval 15
+ClientAliveInterval 10
+ClientAliveCountMax 2
 "@ | Set-Content "$data\sshd_config"
 New-Item -Force HKLM:\SOFTWARE\OpenSSH | Out-Null
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"

@@ -15,7 +15,7 @@ const AVD = 'lab-android';
 const PORTS = { ios: 3211, ipad: 3212, mac: 3213, windows: 3214 } as const;
 type Remote = keyof typeof PORTS;
 type Door = { host: string; user: string; hostKey: string };
-type Session = { id: string; run: string; door?: Door; bridge?: number; ready?: boolean };
+type Session = { id: string; run: string; door?: Door; kind?: 'web' | 'vnc'; back?: number[]; keeper?: number };
 
 const HELP = `lab ios|ipad|mac|windows|android [url]   start it and open the url there
 lab open <device> <url>                   open another url
@@ -26,7 +26,8 @@ lab list                                  what is running
 lab stop [device]                         stop one, or everything
 
 --minutes 60    longest time a session may run (up to 170)
---image NAME    another of GitHub's Mac images, such as macos-26-intel
+--image NAME    another of GitHub's Mac images: macos-26-intel often has no queue
+                (slower, and shows the Simulator app on a Mac desktop)
 --no-browser    don't open Chrome`;
 
 const args = process.argv.slice(2);
@@ -40,7 +41,7 @@ const bool = (name: string) => {
 	return i >= 0;
 };
 const minutes = Number(flag('--minutes') ?? 60);
-const image = flag('--image') ?? 'macos-26';
+const image = flag('--image');
 const noBrowser = bool('--no-browser');
 const say = (text: string) => console.log(text);
 const fail = (text: string): never => {
@@ -98,16 +99,30 @@ const on = async (d: Remote, command: string, input?: string) => {
 };
 const alive = async (d: Remote, door: Door) => (await $`ssh ${['-O', 'check', ...base(d, door)]}`.quiet().nothrow()).exitCode === 0;
 
+/** Connects, or reconnects, with every port the session needs. */
+async function link(d: Remote): Promise<boolean> {
+	const s = load(d);
+	if (!s?.door) return false;
+	if (await alive(d, s.door)) return true;
+	rmSync(socket(d), { force: true });
+	await findEdge();
+	const there = s.kind === 'web' ? [`127.0.0.1:${PORTS[d]}:127.0.0.1:3200`] : s.kind === 'vnc' ? [`127.0.0.1:${PORTS[d] + 100}:127.0.0.1:5900`] : [];
+	const ports = [...there.flatMap((f) => ['-L', f]), ...(s.back ?? []).flatMap((p) => ['-R', `localhost:${p}:localhost:${p}`])];
+	return (await $`ssh ${['-M', '-N', '-f', '-o', 'ControlPersist=yes', '-o', 'ExitOnForwardFailure=yes', ...ports, ...base(d, s.door)]}`.quiet().nothrow()).exitCode === 0;
+}
+
 async function giveWayBack(d: Remote, port: number) {
-	const { door } = load(d)!;
-	await $`ssh ${['-O', 'forward', '-R', `localhost:${port}:localhost:${port}`, ...base(d, door!)]}`.quiet().nothrow();
+	const s = load(d)!;
+	if (s.back?.includes(port)) return;
+	save(d, { ...s, back: [...(s.back ?? []), port] });
+	await $`ssh ${['-O', 'forward', '-R', `localhost:${port}:localhost:${port}`, ...base(d, s.door!)]}`.quiet().nothrow();
 }
 
 // --- remote devices --------------------------------------------------------
 async function start(d: Remote, url?: string) {
 	mkdirSync(STATE, { recursive: true, mode: 0o700 });
 	let s = load(d);
-	if (s?.door && s.ready && (await alive(d, s.door))) say(`${d} is already running`);
+	if (s?.kind && (await alive(d, s.door!))) say(`${d} is already running`);
 	else {
 		// Still in GitHub's line, or running but disconnected: carry on with it.
 		const waiting = s && (await $`gh run view ${s.run} -R ${REPO} --json status --jq .status`.quiet().nothrow().text()).trim();
@@ -115,7 +130,7 @@ async function start(d: Remote, url?: string) {
 			await stop(d);
 			s = undefined;
 		}
-		s = await boot(d, s);
+		await boot(d, s);
 	}
 	if (url) await openOn(d, url);
 	const page = `http://localhost:${PORTS[d]}/`;
@@ -126,7 +141,7 @@ async function start(d: Remote, url?: string) {
 async function order(d: Remote): Promise<Session> {
 	const id = `${d}-${crypto.randomUUID().slice(0, 8)}`;
 	say(`Asking GitHub for a machine (${d})...`);
-	await $`gh workflow run session.yml -R ${REPO} -f id=${id} -f device=${d} -f minutes=${Math.min(minutes, 170)} -f mac=${image}`.quiet();
+	await $`gh workflow run session.yml -R ${REPO} -f id=${id} -f device=${d} -f minutes=${Math.min(minutes, 170)} -f mac=${image ?? (d === 'mac' ? 'macos-26-intel' : 'macos-26')}`.quiet();
 	const run = await until('GitHub to list the session', 60, 1500, async () => {
 		const runs = await $`gh run list -R ${REPO} -w session.yml -L 20 --json databaseId,displayTitle`.quiet().json();
 		return runs.find((r: any) => r.displayTitle === id)?.databaseId as number | undefined;
@@ -139,10 +154,10 @@ async function order(d: Remote): Promise<Session> {
 const neverStarted = async (run: string) =>
 	(await $`gh api repos/${REPO}/actions/runs/${run}/jobs --jq ${'[.jobs[].steps[]?] | length'}`.quiet().text()).trim() === '0';
 
-async function boot(d: Remote, queued?: Session): Promise<Session> {
+async function boot(d: Remote, queued?: Session) {
 	const began = Date.now();
 	let s = queued ?? (await order(d));
-	if (s.door) return attach(d, s, s.door, began);
+	if (s.door) return attach(d, began);
 	let told = false;
 	const artifact = await until('the machine', 3600, 2500, async () => {
 		const { status, conclusion } = await $`gh run view ${s.run} -R ${REPO} --json status,conclusion`.quiet().json();
@@ -169,50 +184,68 @@ async function boot(d: Remote, queued?: Session): Promise<Session> {
 	save(d, s);
 	writeFileSync(join(STATE, `${d}.known`), `lab-${d} ${door.hostKey}\n`);
 	say(`Machine ready after ${Math.round((Date.now() - began) / 1000)} s, connecting...`);
-	return attach(d, s, door, began);
+	return attach(d, began);
 }
 
-async function attach(d: Remote, s: Session, door: Door, began: number): Promise<Session> {
-	if (s.bridge) try { process.kill(s.bridge); } catch {}
-	rmSync(socket(d), { force: true });
-	await until('the connection', 300, 3000, async () => {
-		await findEdge();
-		const r = await $`ssh ${['-M', '-N', '-f', '-o', 'ControlPersist=yes', ...base(d, door)]}`.quiet().nothrow();
-		return r.exitCode === 0 ? true : undefined;
-	});
+async function attach(d: Remote, began: number) {
+	endKeeper(d);
+	await until('the connection', 600, 3000, async () => (await link(d)) || undefined);
 	const show = d === 'windows' ? 'cat "$USERPROFILE/lab/screen.json"' : 'cat ~/lab/screen.json';
-	const screen = JSON.parse(await until('the screen', 420, 2000, async () => (await on(d, show)) || undefined));
-	if (screen.kind === 'web') {
-		await $`ssh ${['-O', 'forward', '-L', `127.0.0.1:${PORTS[d]}:127.0.0.1:${screen.port}`, ...base(d, door)]}`.quiet();
-	} else {
-		await $`ssh ${['-O', 'forward', '-L', `127.0.0.1:${PORTS[d] + 100}:127.0.0.1:${screen.port}`, ...base(d, door)]}`.quiet();
-		const child = Bun.spawn([process.execPath, join(HERE, 'lab.ts'), 'bridge', d], { stdio: ['ignore', 'ignore', 'ignore'], detached: true });
-		child.unref();
-		s.bridge = child.pid;
-	}
-	s.ready = true;
+	const { kind } = JSON.parse(await until('the screen', 900, 3000, async () => ((await link(d)) && (await on(d, show))) || undefined));
+	const s = { ...load(d)!, kind };
 	save(d, s);
+	// Once more, now that it is known which screen to bring over.
+	await $`ssh ${['-O', 'exit', ...base(d, s.door!)]}`.quiet().nothrow();
+	await until('the connection', 300, 2000, async () => (await link(d)) || undefined);
+	const child = Bun.spawn([process.execPath, join(HERE, 'lab.ts'), 'keep', d], { stdio: ['ignore', 'ignore', 'ignore'], detached: true });
+	child.unref();
+	save(d, { ...load(d)!, keeper: child.pid });
 	say(`Running after ${Math.round((Date.now() - began) / 1000)} s`);
-	return s;
+}
+
+function endKeeper(d: Remote) {
+	const pid = load(d)?.keeper;
+	// The number may belong to something else by now, so look before ending it.
+	try {
+		if (pid && readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(`keep\0${d}`)) process.kill(pid);
+	} catch {}
+}
+
+/** Runs in the background: brings the connection back when it drops. */
+async function keep(d: Remote) {
+	const { id, run, kind } = load(d)!;
+	if (kind === 'vnc') await until('the screen login', 120, 2000, async () => (await bridge(d), true));
+	for (let failed = 0; load(d)?.id === id; await Bun.sleep(4000)) {
+		failed = (await link(d).catch(() => false)) ? 0 : failed + 1;
+		if (failed && failed % 5 === 0 && (await $`gh run view ${run} -R ${REPO} --json status --jq .status`.quiet().nothrow().text()).trim() === 'completed') {
+			forget(d);
+			break;
+		}
+	}
+	process.exit();
 }
 
 async function openOn(d: Remote, url: string) {
 	const port = localPort(url);
 	if (port) await giveWayBack(d, port);
-	if (d === 'ios' || d === 'ipad') await on(d, 'xcrun simctl openurl "$(cat ~/lab/udid)" "$(cat)"', url);
-	else if (d === 'mac') await on(d, 'cat > ~/lab/open.new && mv ~/lab/open.new ~/lab/open', url);
-	else await on(d, 'cd "$USERPROFILE/lab" && cat > open.new && mv open.new open', url);
+	const command = d === 'windows' ? 'cd "$USERPROFILE/lab" && cat > open.new && mv open.new open'
+		: d === 'mac' ? 'cat > ~/lab/open.new && mv ~/lab/open.new ~/lab/open'
+		: 'xcrun simctl openurl "$(cat ~/lab/udid)" "$(cat)"';
+	// A simulator that is still settling refuses at first.
+	await until('the browser to open', 180, 3000, async () => ((await link(d)) ? (await on(d, command, url), true) : undefined));
 }
+
+const forget = (d: Remote) => [file(d), socket(d), join(STATE, `${d}.known`)].forEach((f) => rmSync(f, { force: true }));
 
 async function stop(d: Remote) {
 	const s = load(d);
 	if (!s) return;
-	if (s.bridge) try { process.kill(s.bridge); } catch {}
+	endKeeper(d);
 	// Let the machine finish by itself; cancelling is only the fallback.
 	const ended = s.door && (await alive(d, s.door)) && (await on(d, d === 'windows' ? 'touch "$USERPROFILE/lab/stop"' : 'touch ~/lab/stop').then(() => true, () => false));
 	if (s.door) await $`ssh ${['-O', 'exit', ...base(d, s.door)]}`.quiet().nothrow();
 	if (!ended) await $`gh run cancel ${s.run} -R ${REPO}`.quiet().nothrow();
-	for (const f of [file(d), socket(d), join(STATE, `${d}.known`)]) rmSync(f, { force: true });
+	forget(d);
 	say(`${d} stopped`);
 }
 
@@ -298,7 +331,7 @@ else if (cmd === 'shot' && a && b) {
 } else if (cmd === 'ssh' && isRemote(a)) {
 	const { door } = load(a) ?? fail(`${a} isn't running`);
 	process.exit(await Bun.spawn(['ssh', ...base(a, door!), ...args.slice(2)], { stdio: ['inherit', 'inherit', 'inherit'] }).exited);
-} else if (cmd === 'bridge' && isRemote(a)) await bridge(a);
+} else if (cmd === 'keep' && isRemote(a)) await keep(a);
 else if (cmd === 'list') {
 	for (const d of Object.keys(PORTS) as Remote[]) {
 		const s = load(d);

@@ -23,7 +23,8 @@ KbdInteractiveAuthentication no
 UsePAM no
 StrictModes no
 AllowTcpForwarding yes
-ClientAliveInterval 15
+ClientAliveInterval 10
+ClientAliveCountMax 2
 SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 CONF
 # First in line for the processor, or a booting simulator starves the door.

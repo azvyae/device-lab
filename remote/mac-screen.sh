@@ -29,6 +29,7 @@ found = [([int(n) for n in rt.rsplit("iOS-", 1)[1].split("-")], d["udid"])
          for d in ds if d["name"] == want]
 print(max(found)[1])' "$want")
 echo "$udid" > "$lab/udid"
+nohup bash remote/calm.sh > /dev/null 2>&1 &
 
 if [ "$(uname -m)" = x86_64 ]; then
   # serve-sim needs an Arm Mac. Here Apple's Simulator app is shown instead.
@@ -37,9 +38,8 @@ if [ "$(uname -m)" = x86_64 ]; then
   xcrun simctl bootstatus "$udid" -b
   ready '{"kind":"vnc","port":5900}'
 else
-  npm install --silent --prefix "$lab" serve-sim@0.1.51 &
+  npm install --silent --prefix "$lab" serve-sim@0.1.51
   xcrun simctl bootstatus "$udid" -b
-  wait
   nohup "$lab/node_modules/.bin/serve-sim" -p 3200 --fit --panes none "$udid" > "$lab/serve.log" 2>&1 &
   for _ in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:3200/ && break; sleep 0.5; done
   ready '{"kind":"web","port":3200}'
