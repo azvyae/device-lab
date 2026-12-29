@@ -45,11 +45,11 @@ try { Start-Service sshd } catch {
   & "$ssh\sshd.exe" -T | Select-Object -First 8
   throw
 }
-Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--url', 'ssh://127.0.0.1:2222' -RedirectStandardError "$lab\tunnel.log"
+Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--logfile', "$lab\tunnel.log", '--url', 'ssh://127.0.0.1:2222'
 $name = $null
 foreach ($i in 1..60) {
-  $name = Select-String -Path "$lab\tunnel.log" -Pattern '[a-z0-9-]+\.trycloudflare\.com' -AllMatches -ErrorAction SilentlyContinue |
-    ForEach-Object { $_.Matches.Value } | Where-Object { $_ -notlike 'api.*' } | Select-Object -First 1
+  $name = Select-String -Path "$lab\tunnel.log" -Pattern '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' -AllMatches -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.Matches.Value } | Select-Object -First 1
   if ($name) { break }
   Start-Sleep -Milliseconds 500
 }

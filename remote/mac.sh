@@ -28,7 +28,7 @@ CONF
 /usr/sbin/sshd -f "$lab/sshd_config" -E "$lab/sshd.log"
 nohup "$lab/cloudflared" tunnel --no-autoupdate --url ssh://127.0.0.1:2222 > "$lab/tunnel.log" 2>&1 &
 for _ in $(seq 60); do
-  host=$(grep -oE '[a-z0-9-]+\.trycloudflare\.com' "$lab/tunnel.log" | grep -v '^api\.' | head -1 || true)
+  host=$(grep -oE '[a-z0-9]+(-[a-z0-9]+){2,}\.trycloudflare\.com' "$lab/tunnel.log" | head -1 || true)
   [ -n "$host" ] && break; sleep 0.5
 done
 [ -n "$host" ] || { echo 'No tunnel'; tail -20 "$lab/tunnel.log"; exit 1; }

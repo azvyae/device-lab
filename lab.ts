@@ -73,22 +73,21 @@ const localPort = (url?: string) => {
 const tidy = (url?: string) => (url && !/^[a-z][a-z0-9+.-]*:/i.test(url.replace(/^localhost:/, '')) ? `${/^(localhost|127\.)/.test(url) ? 'http' : 'https'}://${url}` : url);
 
 // --- ssh -------------------------------------------------------------------
-// Looked up at Cloudflare directly: a laptop resolver that asked a moment too
-// early keeps saying the brand new name doesn't exist.
-const address = new Map<string, string>();
-async function find(host: string) {
-	const r = await fetch(`https://1.1.1.1/dns-query?name=${host}&type=A`, { headers: { accept: 'application/dns-json' } });
-	const ip = ((await r.json()) as any).Answer?.find((x: any) => x.type === 1)?.data;
-	if (!/^[\d.]+$/.test(ip ?? '')) return undefined;
-	address.set(host, ip);
-	return ip as string;
+// Every quick tunnel sits behind the same Cloudflare addresses. Going there
+// directly skips resolvers, which keep saying a brand new name doesn't exist.
+let edge = '';
+async function findEdge() {
+	if (edge) return edge;
+	const r = await fetch('https://1.1.1.1/dns-query?name=api.trycloudflare.com&type=A', { headers: { accept: 'application/dns-json' } });
+	const ip = ((await r.json()) as any).Answer?.find((x: any) => x.type === 1)?.data ?? '';
+	return (edge = /^[\d.]+$/.test(ip) ? ip : '');
 }
 const base = (d: Remote, door: Door) => [
 	'-F', 'none', '-o', `ControlPath=${socket(d)}`, '-o', `HostKeyAlias=lab-${d}`,
 	'-o', `UserKnownHostsFile=${join(STATE, `${d}.known`)}`, '-o', 'StrictHostKeyChecking=yes',
 	'-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=15',
 	'-i', join(homedir(), '.ssh/id_ed25519'), '-p', '2222',
-	'-o', `ProxyCommand=cloudflared access ssh --hostname ${door.host}${address.has(door.host) ? ` --connect-to ${door.host}:443:${address.get(door.host)}` : ''}`, `${door.user}@${door.host}`,
+	'-o', `ProxyCommand=cloudflared access ssh --hostname ${door.host}${edge && ` --connect-to ${door.host}:443:${edge}`}`, `${door.user}@${door.host}`,
 ];
 const on = async (d: Remote, command: string, input?: string) => {
 	const s = load(d);
@@ -145,7 +144,7 @@ async function boot(d: Remote): Promise<Session> {
 	writeFileSync(join(STATE, `${d}.known`), `lab-${d} ${door.hostKey}\n`);
 	say(`Machine ready after ${Math.round((Date.now() - began) / 1000)} s, connecting...`);
 	await until('the connection', 90, 2000, async () => {
-		if (!(await find(door.host))) return;
+		await findEdge();
 		const r = await $`ssh ${['-M', '-N', '-f', '-o', 'ControlPersist=yes', ...base(d, door)]}`.quiet().nothrow();
 		return r.exitCode === 0 ? true : undefined;
 	});
