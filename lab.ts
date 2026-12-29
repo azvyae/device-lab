@@ -241,10 +241,11 @@ async function stop(d: Remote) {
 	const s = load(d);
 	if (!s) return;
 	endKeeper(d);
-	// Let the machine finish by itself; cancelling is only the fallback.
-	const ended = s.door && (await alive(d, s.door)) && (await on(d, d === 'windows' ? 'touch "$USERPROFILE/lab/stop"' : 'touch ~/lab/stop').then(() => true, () => false));
+	// Let the machine finish by itself; cancelling is for one too busy to listen.
+	const asked = s.door && (await alive(d, s.door)) && (await on(d, d === 'windows' ? 'touch "$USERPROFILE/lab/stop"' : 'touch ~/lab/stop').then(() => true, () => false));
 	if (s.door) await $`ssh ${['-O', 'exit', ...base(d, s.door)]}`.quiet().nothrow();
-	if (!ended) await $`gh run cancel ${s.run} -R ${REPO}`.quiet().nothrow();
+	if (asked) await Bun.sleep(4000);
+	await $`gh run cancel ${s.run} -R ${REPO}`.quiet().nothrow();
 	forget(d);
 	say(`${d} stopped`);
 }
