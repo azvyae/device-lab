@@ -137,7 +137,7 @@ async function order(d: Remote): Promise<Session> {
 }
 
 const neverStarted = async (run: string) =>
-	(await $`gh api repos/${REPO}/actions/runs/${run}/jobs --jq ${'[.jobs[] | select(.runner_name // "" != "")] | length'}`.quiet().text()).trim() === '0';
+	(await $`gh api repos/${REPO}/actions/runs/${run}/jobs --jq ${'[.jobs[].steps[]?] | length'}`.quiet().text()).trim() === '0';
 
 async function boot(d: Remote, queued?: Session): Promise<Session> {
 	const began = Date.now();
