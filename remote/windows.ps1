@@ -45,7 +45,12 @@ try { Start-Service sshd } catch {
   & "$ssh\sshd.exe" -T | Select-Object -First 8
   throw
 }
-Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--logfile', "$lab\tunnel.log", '--url', 'ssh://127.0.0.1:2222'
+# A scheduled task, because GitHub ends whatever a step leaves behind.
+$do = New-ScheduledTaskAction -Execute "$lab\cloudflared.exe" -Argument "tunnel --no-autoupdate --logfile `"$lab\tunnel.log`" --url ssh://127.0.0.1:2222"
+$as = New-ScheduledTaskPrincipal -UserId SYSTEM -RunLevel Highest
+$how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName lab-tunnel -Action $do -Principal $as -Settings $how | Out-Null
+Start-ScheduledTask lab-tunnel
 $name = $null
 foreach ($i in 1..60) {
   Start-Sleep -Milliseconds 500

@@ -2,6 +2,7 @@
 # been connected for ten minutes. Prints nothing about what is being tested.
 $lab = "$HOME\lab"
 $end = [int64](Get-Content "$lab\started") + [int]$env:LAB_MINUTES * 60
+"Tunnel processes: $(@(Get-Process cloudflared -ErrorAction SilentlyContinue).Count), sshd: $((Get-Service sshd).Status)"
 $seen = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 while ($true) {
   $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()

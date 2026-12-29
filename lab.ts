@@ -176,8 +176,10 @@ async function stop(d: Remote) {
 	const s = load(d);
 	if (!s) return;
 	if (s.bridge) try { process.kill(s.bridge); } catch {}
+	// Let the machine finish by itself; cancelling is only the fallback.
+	const ended = s.door && (await alive(d, s.door)) && (await on(d, d === 'windows' ? 'touch "$USERPROFILE/lab/stop"' : 'touch ~/lab/stop').then(() => true, () => false));
 	if (s.door) await $`ssh ${['-O', 'exit', ...base(d, s.door)]}`.quiet().nothrow();
-	await $`gh run cancel ${s.run} -R ${REPO}`.quiet().nothrow();
+	if (!ended) await $`gh run cancel ${s.run} -R ${REPO}`.quiet().nothrow();
 	for (const f of [file(d), socket(d), join(STATE, `${d}.known`)]) rmSync(f, { force: true });
 	say(`${d} stopped`);
 }
@@ -239,6 +241,8 @@ async function startAndroid(url?: string) {
 	if (url) await openAndroid(url);
 }
 async function openAndroid(url: string) {
+	// Skips Chrome's welcome screens, which would swallow the url.
+	await adb('shell', 'echo "_ --disable-fre --no-first-run --no-default-browser-check" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome; pm grant com.android.chrome android.permission.POST_NOTIFICATIONS');
 	const port = localPort(url);
 	if (port) await adb('reverse', `tcp:${port}`, `tcp:${port}`);
 	await adb('shell', `am start -a android.intent.action.VIEW -d '${url.replaceAll("'", '%27')}'`);
