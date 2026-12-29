@@ -4,9 +4,9 @@ Real iOS, iPadOS, macOS, Windows and Android to test websites on, from a Linux l
 
 | Command | What runs | Where |
 | --- | --- | --- |
-| `lab ios` | iPhone 17 Pro simulator, iOS 26.5, Mobile Safari | GitHub's Mac |
-| `lab ipad` | iPad Pro 11-inch simulator, iPadOS 26.5, Mobile Safari | GitHub's Mac |
-| `lab mac` | macOS desktop, Safari | GitHub's Mac |
+| `lab ios` | iPhone 17 Pro simulator, iOS 26.5, Mobile Safari | GitHub's Mac (Arm) |
+| `lab ipad` | iPad Pro 11-inch simulator, iPadOS 26.5, Mobile Safari | GitHub's Mac (Arm) |
+| `lab mac` | macOS 26 desktop, Safari 27 | GitHub's Mac (Intel) |
 | `lab windows` | Windows 11 desktop, Edge | GitHub's Windows 11 (Arm) |
 | `lab android` | Android 17 emulator, Chrome | this laptop |
 
@@ -19,6 +19,15 @@ flowchart LR
   runner -- "localhost:5173" --> lab
   runner --> screen[Simulator or desktop]
 ```
+
+`lab shot ios page.png` saves a picture, `lab open ios <url>` opens another page, `lab list` and `lab stop` do what they say.
+
+## What to expect
+
+- Mac and Windows are ready in 1 to 2 minutes. So is Android, in about 15 seconds, if 5 GB of memory is free.
+- iPhone and iPad take longer: GitHub is often short on Arm Macs, and `lab` waits in line for as long as that takes. After the first boot the simulator needs a few more minutes before it is quick.
+- `lab ios --image macos-26-intel` usually skips the line but is much slower.
+- The connection comes back by itself when it drops.
 
 ## How access works
 

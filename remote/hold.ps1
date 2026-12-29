@@ -10,6 +10,11 @@ while ($true) {
   if ($now -ge $end -or (Test-Path "$lab\stop")) { break }
   if (Test-Path "$lab\open") {
     $url = (Get-Content "$lab\open" -Raw).Trim(); Remove-Item "$lab\open"
+    if (-not $tidied) {
+      # First login leaves the Start menu open and a WSL installer waiting.
+      Get-Process StartMenuExperienceHost, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+      $tidied = $true
+    }
     $b = if (Test-Path "$lab\browser") { (Get-Content "$lab\browser" -Raw).Trim() } else { 'msedge' }
     try { Start-Process $b '--start-maximized', $url | Out-Null } catch { 'Could not open the browser' }
   }
