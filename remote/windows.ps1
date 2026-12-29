@@ -6,14 +6,17 @@ New-Item -ItemType Directory -Force $lab, $out | Out-Null
 [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() | Set-Content "$lab\started"
 $git = 'C:\Program Files\Git'
 curl.exe -fsSL --retry 3 -o "$lab\cloudflared.exe" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
-curl.exe -fsSL --retry 3 -o "$lab\ssh.zip" https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-ARM64.zip
+curl.exe -fsSL --retry 3 -o "$lab\ssh.msi" https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.4.0.0p1-Preview/OpenSSH-ARM64-v10.4.0.0.msi
 curl.exe -fsSL --retry 3 -o "$lab\vnc.msi" https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-64bit.msi
 
 # Microsoft's OpenSSH as a service, with Git's bash as the shell.
-Expand-Archive "$lab\ssh.zip" $lab
-$ssh = "$lab\OpenSSH-ARM64"
+$p = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "$lab\ssh.msi", '/quiet', '/norestart', 'ADDLOCAL=Server'
+"OpenSSH installer: $($p.ExitCode)"
+$ssh = "$env:ProgramFiles\OpenSSH"
+Stop-Service sshd -ErrorAction SilentlyContinue
 $data = "$env:ProgramData\ssh"
 New-Item -ItemType Directory -Force $data | Out-Null
+Remove-Item "$data\ssh_host_*" -ErrorAction SilentlyContinue
 & "$ssh\ssh-keygen.exe" -q -t ed25519 -N '""' -f "$data\ssh_host_ed25519_key"
 if (-not (Test-Path "$data\ssh_host_ed25519_key.pub")) { throw 'No host key' }
 Copy-Item authorized_keys "$data\administrators_authorized_keys"
@@ -34,9 +37,13 @@ New-Item -Force HKLM:\SOFTWARE\OpenSSH | Out-Null
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShell "$git\bin\bash.exe"
 Set-ItemProperty HKLM:\SOFTWARE\OpenSSH DefaultShellCommandOption '-c'
 & "$ssh\sshd.exe" -t
-Get-Service sshd -ErrorAction SilentlyContinue | Stop-Service
-& "$ssh\install-sshd.ps1" | Out-Null
-Start-Service sshd
+try { Start-Service sshd } catch {
+  Get-WinEvent -LogName 'OpenSSH/Operational', 'OpenSSH/Admin' -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object Message
+  Get-CimInstance Win32_Service -Filter "Name='sshd'" | Format-List PathName, StartName, ExitCode, State
+  icacls $data; icacls "$data\ssh_host_ed25519_key"
+  & "$ssh\sshd.exe" -T | Select-Object -First 8
+  throw
+}
 Start-Process -WindowStyle Hidden "$lab\cloudflared.exe" -ArgumentList 'tunnel', '--no-autoupdate', '--url', 'ssh://127.0.0.1:2222' -RedirectStandardError "$lab\tunnel.log"
 $name = $null
 foreach ($i in 1..60) {

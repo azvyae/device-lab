@@ -2,14 +2,11 @@
 set -euxo pipefail
 lab="$HOME/lab"
 if [ "$LAB_DEVICE" = mac ]; then
-  # Screen sharing password: random, readable only through the SSH door.
-  pw=$(openssl rand -hex 4)
-  (umask 077; printf '%s' "$pw" > "$lab/vncpw")
-  kick=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
-  set +x
-  sudo "$kick" -activate -configure -access -on -users "$USER" -privs -all -restart -agent -console \
-    -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$pw" || true
-  set -x
+  # Screen sharing asks for the account's password. It is only readable
+  # through the SSH door, and never printed.
+  (umask 077; sudo python3 remote/login.py > "$lab/vncpw")
+  sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+    -activate -configure -access -on -users "$USER" -privs -all -restart -agent -console
   for _ in $(seq 60); do nc -z 127.0.0.1 5900 && break; sleep 0.5; done
   echo '{"kind":"vnc","port":5900}' > "$lab/screen.json"
 else
