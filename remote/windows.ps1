@@ -45,6 +45,13 @@ try { Start-Service sshd } catch {
   & "$ssh\sshd.exe" -T | Select-Object -First 8
   throw
 }
+foreach ($i in 1..20) { if (Test-NetConnection 127.0.0.1 -Port 2222 -InformationLevel Quiet -WarningAction SilentlyContinue) { break }; Start-Sleep -Milliseconds 300 }
+$listen = Get-NetTCPConnection -State Listen -OwningProcess (Get-Process sshd | ForEach-Object Id) -ErrorAction SilentlyContinue
+"sshd listens on: $(($listen | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ', ')"
+if ($listen.LocalPort -notcontains 2222) {
+  Get-WinEvent -LogName 'OpenSSH/Operational' -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object Message
+  throw 'sshd is not on its port'
+}
 # A scheduled task, because GitHub ends whatever a step leaves behind.
 $do = New-ScheduledTaskAction -Execute "$lab\cloudflared.exe" -Argument "tunnel --no-autoupdate --logfile `"$lab\tunnel.log`" --url ssh://127.0.0.1:2222"
 $as = New-ScheduledTaskPrincipal -UserId SYSTEM -RunLevel Highest
