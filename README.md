@@ -24,7 +24,8 @@ flowchart LR
 
 ## What to expect
 
-- Mac and Windows are ready in 1 to 2 minutes. So is Android, in about 15 seconds, if 5 GB of memory is free.
+- Mac and Windows are ready in 1 to 2 minutes.
+- Android takes about 15 seconds and needs 5 GB of free memory.
 - iPhone and iPad take longer: GitHub is often short on Arm Macs, and `lab` waits in line for as long as that takes. After the first boot the simulator needs a few more minutes before it is quick.
 - `lab ios --image macos-26-intel` usually skips the line but is much slower.
 - The connection comes back by itself when it drops.
